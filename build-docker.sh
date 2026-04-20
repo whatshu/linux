@@ -3,6 +3,9 @@ set -eu
 
 DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)"
 DOCKER_BUILD_DIR="${DIR}/docker-build"
+WORKSPACE_HOST_DIR="$(dirname "${DIR}")"
+CONTAINER_WORKSPACE_DIR="/workspace"
+CONTAINER_KERNEL_DIR="${CONTAINER_WORKSPACE_DIR}/$(basename "${DIR}")"
 
 # Allow user to override docker command
 DOCKER=${DOCKER:-docker}
@@ -24,6 +27,10 @@ fi
 CONTAINER_NAME=${CONTAINER_NAME:-linux_kernel_build}
 IMAGE_NAME="linux-kernel-builder"
 PRESERVE_CONTAINER=${PRESERVE_CONTAINER:-0}
+HOST_UID="$(id -u)"
+HOST_GID="$(id -g)"
+HOST_USER="$(id -un)"
+HOST_NAME="$(hostname)"
 
 # Parse arguments
 INTERACTIVE_CMD=""
@@ -50,6 +57,10 @@ while [[ $# -gt 0 ]]; do
             ;;
     esac
 done
+
+if [ -z "${KERNEL_USE_EXISTING_CONFIG:-}" ] && [ -f "${DIR}/.config" ]; then
+    KERNEL_USE_EXISTING_CONFIG=1
+fi
 
 # Build the Docker image
 echo "Building Docker image: ${IMAGE_NAME}"
@@ -88,11 +99,17 @@ mkdir -p "${OUTPUT_DIR}"
 DOCKER_RUN_OPTS=(
     --rm
     --name "${CONTAINER_NAME}"
-    --volume "${DIR}:/linux"
+    --user "${HOST_UID}:${HOST_GID}"
+    --workdir "${CONTAINER_KERNEL_DIR}"
+    --volume "${WORKSPACE_HOST_DIR}:${CONTAINER_WORKSPACE_DIR}"
     --volume "${OUTPUT_DIR}:/out"
 )
 
 # Pass environment variables if set
+DOCKER_RUN_OPTS+=(-e "HOME=/tmp")
+DOCKER_RUN_OPTS+=(-e "KERNEL_SRC_DIR=${CONTAINER_KERNEL_DIR}")
+DOCKER_RUN_OPTS+=(-e "KBUILD_BUILD_USER=${HOST_USER}")
+DOCKER_RUN_OPTS+=(-e "KBUILD_BUILD_HOST=${HOST_NAME}")
 if [ -n "${ARCH:-}" ]; then
     DOCKER_RUN_OPTS+=(-e "ARCH=${ARCH}")
 fi
@@ -107,6 +124,9 @@ if [ -n "${KERNEL_LLVM:-}" ]; then
 fi
 if [ -n "${KERNEL_CONFIG_FRAGMENTS:-}" ]; then
     DOCKER_RUN_OPTS+=(-e "KERNEL_CONFIG_FRAGMENTS=${KERNEL_CONFIG_FRAGMENTS}")
+fi
+if [ -n "${KERNEL_USE_EXISTING_CONFIG:-}" ]; then
+    DOCKER_RUN_OPTS+=(-e "KERNEL_USE_EXISTING_CONFIG=${KERNEL_USE_EXISTING_CONFIG}")
 fi
 for proxy_var in http_proxy https_proxy no_proxy HTTP_PROXY HTTPS_PROXY NO_PROXY; do
     if [ -n "${!proxy_var:-}" ]; then

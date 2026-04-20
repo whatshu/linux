@@ -1,7 +1,8 @@
 #!/bin/bash
 set -e
 
-cd /linux
+export KERNEL_SRC_DIR="${KERNEL_SRC_DIR:-/linux}"
+cd "${KERNEL_SRC_DIR}"
 
 # Set default environment variables for kernel build
 export ARCH="${ARCH:-arm64}"
@@ -9,6 +10,7 @@ export CROSS_COMPILE="${CROSS_COMPILE:-aarch64-linux-gnu-}"
 export KERNEL_DEFCONFIG="${KERNEL_DEFCONFIG:-bcm2712_defconfig}"
 export KERNEL_LLVM="${KERNEL_LLVM:-1}"
 export KERNEL_CONFIG_FRAGMENTS="${KERNEL_CONFIG_FRAGMENTS:-}"
+export KERNEL_USE_EXISTING_CONFIG="${KERNEL_USE_EXISTING_CONFIG:-0}"
 
 # Set RUST_LIB_SRC for Debian's rust-src package
 # Debian installs rust-src to /usr/src/rustc-<version>/library

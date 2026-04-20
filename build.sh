@@ -11,6 +11,10 @@ export CROSS_COMPILE="${CROSS_COMPILE:-aarch64-linux-gnu-}"
 export KERNEL_DEFCONFIG="${KERNEL_DEFCONFIG:-bcm2712_defconfig}"
 export KERNEL_LLVM="${KERNEL_LLVM:-1}"
 export KERNEL_CONFIG_FRAGMENTS="${KERNEL_CONFIG_FRAGMENTS:-}"
+export KERNEL_USE_EXISTING_CONFIG="${KERNEL_USE_EXISTING_CONFIG:-0}"
+
+BUILD_CONFIG="${DIR}/.config"
+TEMP_CONFIG=""
 
 MAKE_ARGS=()
 if [ "${KERNEL_LLVM}" != "0" ]; then
@@ -25,14 +29,25 @@ if [ -z "${RUST_LIB_SRC:-}" ] && command -v rustc >/dev/null 2>&1; then
 fi
 
 cleanup() {
+	if [ -n "${TEMP_CONFIG}" ] && [ -f "${TEMP_CONFIG}" ]; then
+		rm -f "${TEMP_CONFIG}"
+	fi
 	rm -f "${STAMP_FILE}"
 }
 trap cleanup EXIT
 
 cd "${DIR}"
 
-echo "Generating base config from ${KERNEL_DEFCONFIG}"
-make "${MAKE_ARGS[@]}" "${KERNEL_DEFCONFIG}"
+if [ "${KERNEL_USE_EXISTING_CONFIG}" = "1" ] && [ -f "${DIR}/.config" ]; then
+	TEMP_CONFIG="$(mktemp "${DIR}/.config.build.XXXXXX")"
+	cp "${DIR}/.config" "${TEMP_CONFIG}"
+	export KCONFIG_CONFIG="${TEMP_CONFIG}"
+	BUILD_CONFIG="${TEMP_CONFIG}"
+	echo "Using existing config via temporary copy: ${TEMP_CONFIG}"
+else
+	echo "Generating base config from ${KERNEL_DEFCONFIG}"
+	make "${MAKE_ARGS[@]}" "${KERNEL_DEFCONFIG}"
+fi
 
 if [ -n "${KERNEL_CONFIG_FRAGMENTS}" ]; then
 	for fragment in ${KERNEL_CONFIG_FRAGMENTS}; do
@@ -44,7 +59,7 @@ if [ -n "${KERNEL_CONFIG_FRAGMENTS}" ]; then
 
 	# Rebuild the config from defconfig + fragments each time so Docker and stage builds stay deterministic.
 	# shellcheck disable=SC2086
-	"${DIR}/scripts/kconfig/merge_config.sh" -m .config ${KERNEL_CONFIG_FRAGMENTS}
+	"${DIR}/scripts/kconfig/merge_config.sh" -m "${BUILD_CONFIG}" ${KERNEL_CONFIG_FRAGMENTS}
 fi
 
 make "${MAKE_ARGS[@]}" olddefconfig
