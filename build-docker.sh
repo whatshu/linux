@@ -26,11 +26,19 @@ fi
 # Container configuration
 CONTAINER_NAME=${CONTAINER_NAME:-linux_kernel_build}
 IMAGE_NAME="linux-kernel-builder"
+IMAGE_CONTEXT_LABEL="raspi.linux.docker-build.context-sha"
 PRESERVE_CONTAINER=${PRESERVE_CONTAINER:-0}
 HOST_UID="$(id -u)"
 HOST_GID="$(id -g)"
 HOST_USER="$(id -un)"
 HOST_NAME="$(hostname)"
+
+calculate_docker_context_hash() {
+    (
+        cd "${DOCKER_BUILD_DIR}"
+        find . -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | awk '{print $1}'
+    )
+}
 
 # Parse arguments
 INTERACTIVE_CMD=""
@@ -62,19 +70,37 @@ if [ -z "${KERNEL_USE_EXISTING_CONFIG:-}" ] && [ -f "${DIR}/.config" ]; then
     KERNEL_USE_EXISTING_CONFIG=1
 fi
 
-# Build the Docker image
-echo "Building Docker image: ${IMAGE_NAME}"
+# Build the Docker image when the build context changed or a rebuild was requested.
+DOCKER_CONTEXT_HASH="$(calculate_docker_context_hash)"
 DOCKER_BUILD_ARGS=()
 for proxy_var in http_proxy https_proxy no_proxy HTTP_PROXY HTTPS_PROXY NO_PROXY; do
     if [ -n "${!proxy_var:-}" ]; then
         DOCKER_BUILD_ARGS+=(--build-arg "${proxy_var}=${!proxy_var}")
     fi
 done
+DOCKER_BUILD_ARGS+=(--label "${IMAGE_CONTEXT_LABEL}=${DOCKER_CONTEXT_HASH}")
+
+IMAGE_EXISTS=0
+IMAGE_CONTEXT_HASH=""
+if ${DOCKER} image inspect "${IMAGE_NAME}" >/dev/null 2>&1; then
+    IMAGE_EXISTS=1
+    IMAGE_CONTEXT_HASH="$(${DOCKER} image inspect "${IMAGE_NAME}" --format "{{ index .Config.Labels \"${IMAGE_CONTEXT_LABEL}\" }}" 2>/dev/null || true)"
+fi
+
 if [ "${REBUILD}" = "1" ]; then
     echo "Rebuilding image without cache..."
     ${DOCKER} build --no-cache "${DOCKER_BUILD_ARGS[@]}" -t "${IMAGE_NAME}" "${DOCKER_BUILD_DIR}"
-else
+elif [ "${IMAGE_EXISTS}" = "0" ]; then
+    echo "Building Docker image: ${IMAGE_NAME}"
     ${DOCKER} build "${DOCKER_BUILD_ARGS[@]}" -t "${IMAGE_NAME}" "${DOCKER_BUILD_DIR}"
+elif [ -z "${IMAGE_CONTEXT_HASH}" ]; then
+    echo "Using existing Docker image without context label: ${IMAGE_NAME}"
+    echo "Run with --rebuild after changing ${DOCKER_BUILD_DIR}."
+elif [ "${IMAGE_CONTEXT_HASH}" != "${DOCKER_CONTEXT_HASH}" ]; then
+    echo "Docker build context changed. Rebuilding image: ${IMAGE_NAME}"
+    ${DOCKER} build "${DOCKER_BUILD_ARGS[@]}" -t "${IMAGE_NAME}" "${DOCKER_BUILD_DIR}"
+else
+    echo "Using existing Docker image: ${IMAGE_NAME}"
 fi
 
 # Check if container is already running
