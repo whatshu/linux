@@ -66,8 +66,14 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-if [ -z "${KERNEL_USE_EXISTING_CONFIG:-}" ] && [ -f "${DIR}/.config" ]; then
-    KERNEL_USE_EXISTING_CONFIG=1
+if [ -z "${KERNEL_USE_EXISTING_CONFIG:-}" ]; then
+    if [ -n "${KERNEL_CONFIG_FEATURES:-}" ] || [ -n "${KERNEL_CONFIG_FRAGMENTS:-}" ]; then
+        # Feature/fragment-driven builds should start from defconfig unless the
+        # caller explicitly opts back into the current .config.
+        KERNEL_USE_EXISTING_CONFIG=0
+    elif [ -f "${DIR}/.config" ]; then
+        KERNEL_USE_EXISTING_CONFIG=1
+    fi
 fi
 
 # Build the Docker image when the build context changed or a rebuild was requested.
@@ -147,6 +153,9 @@ if [ -n "${KERNEL_DEFCONFIG:-}" ]; then
 fi
 if [ -n "${KERNEL_LLVM:-}" ]; then
     DOCKER_RUN_OPTS+=(-e "KERNEL_LLVM=${KERNEL_LLVM}")
+fi
+if [ -n "${KERNEL_CONFIG_FEATURES:-}" ]; then
+    DOCKER_RUN_OPTS+=(-e "KERNEL_CONFIG_FEATURES=${KERNEL_CONFIG_FEATURES}")
 fi
 if [ -n "${KERNEL_CONFIG_FRAGMENTS:-}" ]; then
     DOCKER_RUN_OPTS+=(-e "KERNEL_CONFIG_FRAGMENTS=${KERNEL_CONFIG_FRAGMENTS}")

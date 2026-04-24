@@ -10,8 +10,29 @@ export ARCH="${ARCH:-arm64}"
 export CROSS_COMPILE="${CROSS_COMPILE:-aarch64-linux-gnu-}"
 export KERNEL_DEFCONFIG="${KERNEL_DEFCONFIG:-bcm2712_defconfig}"
 export KERNEL_LLVM="${KERNEL_LLVM:-1}"
-export KERNEL_CONFIG_FRAGMENTS="${KERNEL_CONFIG_FRAGMENTS:-}"
 export KERNEL_USE_EXISTING_CONFIG="${KERNEL_USE_EXISTING_CONFIG:-0}"
+
+# ── Config feature list ──────────────────────────────────────────────
+# Default feature fragments shipped with the tree.  Override by setting
+# KERNEL_CONFIG_FEATURES to a space-separated list of fragment paths
+# (absolute, or relative to DIR) before invoking this script.
+# Set KERNEL_CONFIG_FEATURES="" to explicitly disable all features.
+DEFAULT_CONFIG_FEATURES=(
+	"${DIR}/configs/feature-ebpf.config"
+	"${DIR}/configs/feature-hid-monitor.config"
+)
+
+if [ -z "${KERNEL_CONFIG_FEATURES+set}" ]; then
+	KERNEL_CONFIG_FEATURES="${DEFAULT_CONFIG_FEATURES[*]}"
+fi
+export KERNEL_CONFIG_FEATURES
+
+# Legacy KERNEL_CONFIG_FRAGMENTS takes precedence when explicitly set;
+# otherwise fall back to the feature list.
+if [ -z "${KERNEL_CONFIG_FRAGMENTS+set}" ]; then
+	KERNEL_CONFIG_FRAGMENTS="${KERNEL_CONFIG_FEATURES}"
+fi
+export KERNEL_CONFIG_FRAGMENTS
 
 BUILD_CONFIG="${DIR}/.config"
 TEMP_CONFIG=""
@@ -50,11 +71,13 @@ else
 fi
 
 if [ -n "${KERNEL_CONFIG_FRAGMENTS}" ]; then
+	echo "Config fragments to merge:"
 	for fragment in ${KERNEL_CONFIG_FRAGMENTS}; do
 		if [ ! -f "${fragment}" ]; then
 			echo "ERROR: config fragment not found: ${fragment}" >&2
 			exit 1
 		fi
+		echo "  ${fragment}"
 	done
 
 	# Rebuild the config from defconfig + fragments each time so Docker and stage builds stay deterministic.
