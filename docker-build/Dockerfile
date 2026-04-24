@@ -19,7 +19,7 @@ RUN if [ -n "${http_proxy:-${HTTP_PROXY:-}}" ]; then \
     apt-get -y update && \
     apt-get -y install --no-install-recommends \
         # Basic tools
-        git vim bc coreutils \
+        git vim bc coreutils python3 \
         # Kernel build dependencies
         make gcc bison flex libssl-dev libelf-dev \
         crossbuild-essential-arm64 crossbuild-essential-armhf \
